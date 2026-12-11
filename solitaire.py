@@ -1,4 +1,4 @@
-# Solitaire — six games of patience on one table, and the cards come down when you win
+# Solitaire — 24 games of patience on one table; cards cascade when you win
 #
 # Run THIS file. README.md has the rules and how to play.
 
@@ -13,6 +13,9 @@ import pygame
 from game import SolitaireGame
 
 FPS = 60
+# Wake the otherwise event-driven loop only once per second so Info can show
+# an updated play clock without burning battery on constant idle redraws.
+INFO_CLOCK_EVENT = pygame.USEREVENT + 3
 
 
 def main():
@@ -31,6 +34,7 @@ def main():
     pygame.display.set_caption("Solitaire")
     clock = pygame.time.Clock()
     game = SolitaireGame(screen)
+    pygame.time.set_timer(INFO_CLOCK_EVENT, 1000)
 
     game.draw()
     pygame.display.flip()
@@ -58,6 +62,8 @@ def main():
         game.draw()
         pygame.display.flip()
 
+    game.close()
+    pygame.time.set_timer(INFO_CLOCK_EVENT, 0)
     pygame.quit()
 
 

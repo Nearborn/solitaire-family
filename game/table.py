@@ -88,8 +88,7 @@ class Table:
             self.variant = variant
         variant = self.variant
         deal = variant.deal
-        deck = new_deck(rng if rng is not None else fresh_rng(),
-                        suits=variant.suits, copies=variant.copies)
+        deck = new_deck(rng if rng is not None else fresh_rng(), suits=variant.suits, copies=variant.copies)
         self.foundations = [[] for _ in range(variant.foundation_count)]
         self.columns = [[] for _ in range(variant.column_count)]
         self.waste = []

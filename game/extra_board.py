@@ -7,7 +7,8 @@ The original Table, Drag and Flight implementations are not modified.
 import pygame
 
 from .extra_games import ExtraGame
-from .layout import CHROME_BAND, CHROME_LEADING, CHROME_TRAILING, Layout
+from .drag import dragged_card_position
+from .layout import CHROME_BAND, CHROME_TRAILING, Layout
 from .paint import COLOR_TABLE, COLOR_TEXT
 
 HIGHLIGHT = (255, 207, 64)
@@ -39,29 +40,12 @@ def special_layout(width, height, variant):
         lay.card_width = min(lay.card_width, max(18, fit_width))
         lay.card_height = lay.card_width * 60 // 42
     if name == "Addiction Solitaire":
-        # Addiction alone has a fifth toolbar control. Reflow all FIVE plates
-        # in the original protected toolbar corridor; the old approach put
-        # Shuffle beneath the large Juno CLOSE button and status banner.
-        available = max(1, width - CHROME_LEADING - CHROME_TRAILING)
-        def span(height):
-            return 4 * (height * 8 // 5) + 3 * height + 4 * (height // 2)
-        button_h = lay.undo_button.height
-        while button_h > 24 and span(button_h) > available:
-            button_h -= 1
-        button_w = button_h * 8 // 5
-        space = button_h // 2
-        left = CHROME_LEADING + max(0, (available - span(button_h)) // 2)
-        top = (CHROME_BAND - button_h) // 2
-        lay.undo_button = pygame.Rect(left, top, button_w, button_h)
-        left += button_w + space
-        lay.new_button = pygame.Rect(left, top, button_w, button_h)
-        left += button_w + space
-        lay.variant_button = pygame.Rect(left, top, 3 * button_h, button_h)
-        left += 3 * button_h + space
-        lay.rules_button = pygame.Rect(left, top, button_w, button_h)
-        left += button_w + space
-        lay.reshuffle_button = pygame.Rect(left, top, button_w, button_h)
-        lay.button_font_height = max(12, button_h // 2)
+        # All variants use exactly the same two toolbar groups.
+        buttons, font_height = Layout.toolbar_buttons(width, extra=True)
+        (lay.undo_button, lay.new_button, lay.hint_button,
+         lay.variant_button, lay.rules_button, lay.reshuffle_button) = (
+             buttons[key] for key in ('undo','new','hint','variant','info','shuffle'))
+        lay.button_font_height = font_height
     if name not in ("Addiction Solitaire", "Maze Solitaire"):
         col_count = (8 if name in ("FreeCell", "Eight Off", "Old Patience / Sir Tommy")
                      else 7)
@@ -79,8 +63,8 @@ def special_layout(width, height, variant):
 class SpecialBoard:
     """Drawing and touch mapping; the ExtraGame model owns ALL legality and undo."""
 
-    def __init__(self, name):
-        self.model = ExtraGame(name)
+    def __init__(self, name, seed=None):
+        self.model = ExtraGame(name, seed=seed)
         self.selected = None
         self.press_ref = None
         self.press_xy = None
@@ -89,6 +73,7 @@ class SpecialBoard:
         self.regions = []
         self.last_tap = None
         self.hint_gap = None
+        self.layout_for_drag_size = (0, 0)
 
     def reset(self):
         self.model.new_game()
@@ -166,6 +151,7 @@ class SpecialBoard:
         m = self.model
         w, h = screen.get_size()
         cw, ch = layout.card_width, layout.card_height
+        self.layout_for_drag_size = (cw, ch)
         if m.is_grid:
             cols, rows = (13, 4) if m.is_addiction else (9, 6)
             gap = max(2, min(8, int((w - cols * cw) / max(1, cols - 1))))
@@ -317,8 +303,8 @@ class SpecialBoard:
         if self.dragging and self.press_ref is not None and self.pointer_xy is not None:
             cards = self.model._source(self.press_ref)
             if cards:
-                x = self.pointer_xy[0] - cw // 2
-                y = self.pointer_xy[1] - ch // 4
+                # Anchor the card's upper-right corner to the fingertip.
+                x, y = dragged_card_position(self.pointer_xy, cw, ch)
                 step = max(5, min(cw // 3, (h - y - ch) // max(1, len(cards))))
                 for i, card in enumerate(cards):
                     screen.blit(art.of(card), (x, y + i * step))
@@ -328,6 +314,26 @@ class SpecialBoard:
             if rect.collidepoint(point):
                 return ref
         return None
+
+    def drag_target(self, point):
+        """Select the pile overlapped by the visible dragged card.
+
+        Unlike a tap, a drag has its upper-right corner close to the finger.
+        Overlap-based destination detection matches the classic-game engine.
+        The most exposed card wins a tie; no hidden pile is selectable.
+        """
+        cw, ch = self.layout_for_drag_size
+        x, y = dragged_card_position(point, cw, ch)
+        held = pygame.Rect(x, y, cw, ch)
+        best, best_area = None, 0
+        for rect, ref in self.regions:
+            if ref is None or ref[0] == 'stock':
+                continue
+            overlap = held.clip(rect)
+            area = overlap.width * overlap.height
+            if area >= best_area and area > 0:
+                best, best_area = ref, area
+        return best
 
     def press(self, point):
         self.press_ref = self.hit(point)
@@ -346,8 +352,12 @@ class SpecialBoard:
 
     def release(self, point):
         source = self.press_ref
+        # A release can arrive without a final motion event (fast finger flick).
+        # Give the card the same final drag position the classic engine uses.
+        if source is not None and not self.dragging:
+            self.motion(point, max(9, self.layout_for_drag_size[0] // 10))
+        target = self.drag_target(point) if self.dragging else self.hit(point)
         self.press_ref = self.press_xy = self.pointer_xy = None
-        target = self.hit(point)
         if source is None:
             self.selected = None
             self.dragging = False

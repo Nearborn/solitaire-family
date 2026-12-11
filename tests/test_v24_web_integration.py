@@ -23,7 +23,8 @@ class WebTwentyFour(unittest.TestCase):
         game = SolitaireGame(screen)
         self.assertEqual(len(game.variants), 24)
         self.assertEqual(len({v.name for v in game.variants}), 24)
-        for name in ("Black Hole", "Zodiac", "Gargantua", "Beetle", "Birthday", "Beleaguered Castle"):
+        self.assertNotIn("Birthday", {v.name for v in game.variants})
+        for name in ("Black Hole", "Zodiac", "Gargantua", "Beetle", "Australian Patience Temptation", "Beleaguered Castle"):
             self.assertIn(name, {v.name for v in game.variants})
 
     def test_all_variants_paint_and_keep_state_after_web_rotation(self):

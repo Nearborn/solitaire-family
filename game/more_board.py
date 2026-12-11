@@ -6,6 +6,7 @@ this only when one of MORE_GAMES is selected. All cards use the existing Art.
 import pygame
 from .extra_board import SpecialBoard, HIGHLIGHT, LEGAL
 from .more_games import MoreGame
+from .drag import dragged_card_position
 from .layout import CHROME_BAND, Layout
 
 
@@ -26,9 +27,9 @@ def more_layout(width, height, variant):
 
 
 class MoreBoard(SpecialBoard):
-    def __init__(self, name):
-        super().__init__('FreeCell')  # initialise UI-only fields; replace model below
-        self.model = MoreGame(name)
+    def __init__(self, name, seed=None):
+        super().__init__('FreeCell', seed=seed)  # initialise UI-only fields; replace model below
+        self.model = MoreGame(name, seed=seed)
         self.launch_points = {}
 
     def _put(self, screen, art, card, rect, ref, back=False):
@@ -41,12 +42,14 @@ class MoreBoard(SpecialBoard):
         m = self.model
         w, h = screen.get_size()
         cw, ch = layout.card_width, layout.card_height
+        self.layout_for_drag_size = (cw, ch)
         if m.is_golf:
             # Same visual convention as the original seven-column games.
             stock = pygame.Rect(layout.column_left(0), layout.row_top, cw, ch)
             discard = pygame.Rect(layout.column_left(1), layout.row_top, cw, ch)
             self._put(screen, art, None, stock, ('stock', 0, 0), bool(m.stock))
             self._put(screen, art, m.waste[-1], discard, None)
+            self._add(discard, ('w', 0, 0))  # hint destination only
             self._group_caption(screen, 'DRAW', stock.x, stock.right, stock.y - 3, cw)
             self._group_caption(screen, 'DISCARD', discard.x, discard.right, discard.y - 3, cw)
             for i, pile in enumerate(m.tableau):
@@ -139,6 +142,8 @@ class MoreBoard(SpecialBoard):
             self._group_caption(screen, 'STOCK', stock.x, stock.right, stock.y - 3, cw)
             self._put(screen, art, m.waste[-1] if m.waste else None,
                       waste, ('w', 0, 0) if m.is_pyramid and m.waste else None)
+            if m.is_tripeaks:
+                self._add(waste, ('w', 0, 0))  # discard hint target
             self._group_caption(screen, 'PAIR' if m.is_pyramid else 'DISCARD',
                                 waste.x, waste.right, waste.y - 3, cw)
             if m.is_pyramid and self.selected == ('w', 0, 0):
@@ -156,16 +161,17 @@ class MoreBoard(SpecialBoard):
         if self.dragging and self.press_ref is not None and self.pointer_xy is not None:
             cards = m._source(self.press_ref)
             if cards:
-                x = self.pointer_xy[0] - cw//2
-                y = self.pointer_xy[1] - ch//4
+                x, y = dragged_card_position(self.pointer_xy, cw, ch)
                 step = max(8, min(cw//4, (h - y - ch)//max(1,len(cards))))
                 for i, card in enumerate(cards):
                     screen.blit(art.of(card), (x, y + i*step))
 
     def release(self, point):
         source = self.press_ref
+        if source is not None and not self.dragging:
+            self.motion(point, max(9, self.layout_for_drag_size[0] // 10))
+        target = self.drag_target(point) if self.dragging else self.hit(point)
         self.press_ref = self.press_xy = self.pointer_xy = None
-        target = self.hit(point)
         was_drag = self.dragging
         self.dragging = False
         m = self.model

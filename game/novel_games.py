@@ -10,7 +10,7 @@ import random
 from .entropy import fresh_seed
 from .extra_games import Card, standard_deck, next_rank
 
-NOVEL_GAMES = ("Black Hole", "Zodiac", "Birthday", "Beleaguered Castle")
+NOVEL_GAMES = ("Black Hole", "Zodiac", "Beleaguered Castle")
 
 # German 'Der Geburtstag': a four-digit target WITHOUT zero. The four base
 # cards each exceed the corresponding digit by one; suits follow SHDC.
@@ -20,7 +20,7 @@ BIRTHDAY_TARGET = "1956"
 
 class NovelGame:
     def __init__(self, name, seed=None, birthday_target=BIRTHDAY_TARGET):
-        if name not in NOVEL_GAMES:
+        if name not in NOVEL_GAMES + ("Birthday",):  # legacy import only; hidden from menu
             raise ValueError(f"Unknown game: {name}")
         if name == 'Birthday' and (len(birthday_target) != 4 or
                 any(d not in '123456789' for d in birthday_target)):

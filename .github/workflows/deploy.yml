@@ -31,7 +31,7 @@ jobs:
           python -m compileall -q main.py solitaire.py game tools
       - name: Install desktop pygame for headless regression tests
         run: python -m pip install pygame-ce
-      - name: Test landscape rotation without losing game state
+      - name: Test rules, hints, performance records and responsive game controls
         env:
           SDL_VIDEODRIVER: dummy
           SDL_AUDIODRIVER: dummy
@@ -45,7 +45,8 @@ jobs:
       - name: Verify browser viewport CSS and updated offline cache
         run: |
           grep -q 'solitaire-viewport-css' build/web/index.html
-          grep -q 'solitaire-v1.5.0' build/web/sw.js
+          grep -q 'solitaire-v1.5.1' build/web/sw.js
+          grep -q 'solitaireLoadStats' build/web/index.html
           grep -q 'solitaireDealSeed' build/web/index.html
           grep -q 'canvas#canvas {' build/web/index.html
           grep -q 'pointer_bridge.js' build/web/index.html
@@ -76,7 +77,7 @@ jobs:
         run: |
           python -m pip install playwright
           python tests/smoke_browser.py
-        timeout-minutes: 3
+        timeout-minutes: 5
       - uses: actions/upload-pages-artifact@v4
         with:
           path: build/web

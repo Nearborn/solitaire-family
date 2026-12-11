@@ -64,7 +64,11 @@ class ExtraGame:
 
     @property
     def is_australian_redeal(self):
-        return self.name == "Australian Patience (One Redeal)"
+        return self.name in ("Australian Patience (One Redeal)", "Australian Patience Temptation")
+
+    @property
+    def is_family(self):
+        return self.name == "Australian Patience Temptation"
 
     @property
     def is_penguin(self):
@@ -72,7 +76,7 @@ class ExtraGame:
 
     @property
     def is_australian(self):
-        return self.name in ("Australian Patience", "Australian Patience (One Redeal)")
+        return self.name in ("Australian Patience", "Australian Patience (One Redeal)", "Australian Patience Temptation")
 
     @property
     def is_tommy(self):
@@ -310,6 +314,43 @@ class ExtraGame:
             return left_ok or right_ok
         return False
 
+    @staticmethod
+    def _edge_direction(a, b):
+        """Direction of a contiguous same-suit pair (no Ace/King wrap)."""
+        if a.suit == b.suit and abs(a.rank - b.rank) == 1:
+            return b.rank - a.rank
+        return 0
+
+    @classmethod
+    def _tail_direction(cls, cards):
+        """Direction of the ordered segment ending at the destination top."""
+        if len(cards) < 2:
+            return 0
+        direction = cls._edge_direction(cards[-2], cards[-1])
+        return direction
+
+    @classmethod
+    def _head_direction(cls, cards):
+        """Direction of ordered segment starting at the lifted packet head."""
+        if len(cards) < 2:
+            return 0
+        return cls._edge_direction(cards[0], cards[1])
+
+    def _family_can_join(self, cards, target_index):
+        """Australian Yukon packets remain movable even if the tail is unordered.
+
+        Only the segment actually joined must agree in direction with both
+        adjacent ordered segments; separate buried segments are unaffected.
+        """
+        dest = self.tableau[target_index]
+        if not dest:
+            return cards[0].rank in (1, 13)  # either end can start a new direction
+        direction = self._edge_direction(dest[-1], cards[0])
+        if not direction:
+            return False
+        return (self._tail_direction(dest) in (0, direction) and
+                self._head_direction(cards) in (0, direction))
+
     def move(self, src, dst):
         """Move by source/destination addresses: ('t', column, start), etc.
 
@@ -343,7 +384,17 @@ class ExtraGame:
                 if card.suit != target_i:
                     return False
                 base = self.beak_rank if self.is_penguin else 1
-                if top is None:
+                if self.is_family:
+                    if top is None:
+                        if card.rank not in (1, 13):
+                            self.message = "Start each suit foundation with an Ace or King"
+                            return False
+                    else:
+                        direction = 1 if self.foundations[target_i][0].rank == 1 else -1
+                        if card.rank != top.rank + direction:
+                            self.message = "This suit foundation must continue in its chosen direction"
+                            return False
+                elif top is None:
                     if card.rank != base:
                         return False
                 elif self.is_penguin:
@@ -374,12 +425,19 @@ class ExtraGame:
             elif top is None:
                 if self.is_eightoff and cards[0].rank != 13:
                     return False
-                if self.is_australian and cards[0].rank != 13:
+                if self.is_family and cards[0].rank not in (1, 13):
+                    self.message = "An empty column requires an Ace or King"
+                    return False
+                if self.is_australian and not self.is_family and cards[0].rank != 13:
                     return False
                 if self.is_penguin and cards[0].rank != previous_rank(self.beak_rank):
                     return False
             elif self.is_penguin:
                 if cards[0].suit != top.suit or previous_rank(top.rank) != cards[0].rank:
+                    return False
+            elif self.is_family:
+                if not self._family_can_join(cards, target_i):
+                    self.message = "Same suit and adjacent rank required; joined runs must keep one direction"
                     return False
             elif self.is_australian:
                 if cards[0].suit != top.suit or cards[0].rank != top.rank - 1:

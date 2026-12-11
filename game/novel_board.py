@@ -6,6 +6,7 @@ import pygame
 from .extra_board import SpecialBoard, HIGHLIGHT
 from .layout import CHROME_BAND, Layout
 from .novel_games import NovelGame
+from .drag import dragged_card_position
 
 
 def novel_layout(width, height, variant):
@@ -29,9 +30,9 @@ def novel_layout(width, height, variant):
 
 
 class NovelBoard(SpecialBoard):
-    def __init__(self, name):
-        super().__init__('FreeCell')
-        self.model = NovelGame(name)
+    def __init__(self, name, seed=None):
+        super().__init__('FreeCell', seed=seed)
+        self.model = NovelGame(name, seed=seed)
         self.launch_points = {}
 
     def _put(self, screen, art, card, rect, ref=None, back=False):
@@ -66,6 +67,7 @@ class NovelBoard(SpecialBoard):
         m = self.model
         w, h = screen.get_size()
         cw, ch = layout.card_width, layout.card_height
+        self.layout_for_drag_size = (cw, ch)
         avail = h - CHROME_BAND
         top = CHROME_BAND + max(7, int(avail * .018))
         if m.is_blackhole:
@@ -155,8 +157,8 @@ class NovelBoard(SpecialBoard):
         if self.dragging and self.press_ref is not None and self.pointer_xy is not None:
             cards = m._source(self.press_ref)
             if cards:
-                x, y = self.pointer_xy
-                screen.blit(art.of(cards[0]), (x - cw // 2, y - ch // 4))
+                screen.blit(art.of(cards[0]),
+                            dragged_card_position(self.pointer_xy, cw, ch))
 
     def _message(self, screen, message, center_y):
         w, h = screen.get_size()
@@ -171,6 +173,10 @@ class NovelBoard(SpecialBoard):
         screen.blit(image, rect)
 
     def release(self, point):
+        if self.press_ref is not None and not self.dragging:
+            # Recognise a quick release as a drag even if the OS emitted no
+            # intermediate motion event; ordinary Black Hole taps still auto-play.
+            self.motion(point, max(9, self.layout_for_drag_size[0] // 10))
         if self.model.is_blackhole and self.press_ref is not None and not self.dragging:
             source = self.press_ref
             if source[0] == 't':

@@ -28,7 +28,7 @@ class V130Rules(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
         self.assertTrue(set(NOVEL_GAMES).issubset(names))
         for name in names:
-            self.assertEqual(len(QUICK_RULES[name]), 4)
+            self.assertEqual(len(QUICK_RULES[name]), 6)
 
     def test_freecell_valid_2_block_invalid_3(self):
         g = ExtraGame('FreeCell', 1)

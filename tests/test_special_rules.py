@@ -134,7 +134,7 @@ class RegressionTests(unittest.TestCase):
         from game.quick_rules import QUICK_RULES
         for name in [variant.name for variant in VARIANTS] + list(ADDITIONAL_GAMES):
             with self.subTest(name=name):
-                self.assertEqual(len(QUICK_RULES[name]), 4)
+                self.assertEqual(len(QUICK_RULES[name]), 6)
 
 if __name__ == "__main__":
     unittest.main()

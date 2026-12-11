@@ -3,6 +3,9 @@
 Patience is turn-based: for most of a game the picture on the screen is still correct, and `is_animating` is what tells `solitaire.py` it can block in `pygame.event.wait()`.
 """
 import pygame
+import random
+from .entropy import fresh_seed
+import time
 
 from .drag import Drag
 from .layout import Layout
@@ -10,6 +13,9 @@ from .motion import (DEAL_MS, ROW_DEAL_MS, RUN_HOME_MS, Cascade, Flight,
                      Notice, SnapBack, TurnOver)
 from .paint import Painter
 from .rules import KLONDIKE, VARIANTS, SPECIAL_VARIANTS, SpecialVariant
+from .catalog import ordered_variants
+from .stats import StatsStore
+from .hints import immediate_hints
 from .extra_board import SpecialBoard, special_layout
 from .more_games import MORE_GAMES
 from .more_board import MoreBoard, more_layout
@@ -30,7 +36,7 @@ WON = "won"
 class SolitaireGame:
     """One table, one finger, twenty-four rule sets and four states."""
 
-    variants = VARIANTS + SPECIAL_VARIANTS
+    variants = ordered_variants(VARIANTS + SPECIAL_VARIANTS)
 
     def __init__(self, screen):
         self.screen = screen
@@ -41,43 +47,46 @@ class SolitaireGame:
         self.special = None
         self.special_won = False
         self.rules_open = False
+        self.rules_page = 0
+        self.stats = StatsStore()
+        self.seed = None
+        self.seed_prompt = False
+        self.seed_input = ''
+        self.hint_examples = []
+        self.hint_active = False
+        self.hint_index = 0
+        self.last_hint_exclusion = None
+        self.started_at = None
+        self.paused_total = 0
+        self.pause_began = None
+        self.move_error = ''
+        self.deal_actions = 0
+        self.deal_recorded = False
         self.new_game()
 
     def resize_display(self, screen):
-        """Resize the board without redealing or discarding the undo history.
-
-        Browser viewport changes invalidate sprite scaling and hit regions;
-        transient drags/animations are cancelled, not the game model.
-        """
+        """Reflow browser geometry without redealing or changing statistics."""
         width, height = screen.get_size()
-        if self.layout is not None and (width, height) == (self.layout.width, self.layout.height):
-            self.screen = screen
-            return
         self.screen = screen
+        if self.layout is not None and (width, height) == (self.layout.width, self.layout.height):
+            self.painter.screen = screen
+            return
         variant = self.current_variant
         if self.special is not None:
-            layout = (more_layout(width, height, variant)
-                      if variant.name in MORE_GAMES else
-                      novel_layout(width, height, variant)
-                      if variant.name in NOVEL_GAMES else
-                      special_layout(width, height, variant))
+            layout = (more_layout(width, height, variant) if variant.name in MORE_GAMES
+                      else novel_layout(width, height, variant) if variant.name in NOVEL_GAMES
+                      else special_layout(width, height, variant))
             self.special.selected = None
-            self.special.press_ref = None
-            self.special.press_xy = None
-            self.special.pointer_xy = None
+            self.special.press_ref = self.special.press_xy = self.special.pointer_xy = None
             self.special.dragging = False
         else:
             layout = Layout(width, height, variant)
             self.drag = Drag(layout)
         self.layout = layout
-        # The WebAssembly renderer may replace the display when rotating,
-        # so regenerate all pre-scaled card sprites after a framebuffer reset.
         self.art = Art(layout.card_width, layout.card_height)
         self.painter = Painter(screen, layout, self.art)
-        self.pressed = None
-        self.pressed_row = None
-        self.deal = self.homing = self.snap_back = self.turning = None
-        self.notice = None
+        self.pressed = self.pressed_row = None
+        self.deal = self.homing = self.snap_back = self.turning = self.notice = None
         if self.state == CASCADE:
             self.state = WON
         elif self.state == DEALING:
@@ -88,14 +97,32 @@ class SolitaireGame:
 
     # -- starting over --
 
-    def new_game(self, variant=None):
-        """The art is re-cut only when the card comes out at a different size — the one part of this that costs anything."""
+    def new_game(self, variant=None, seed=None):
+        """Every deal has a reproducible numeric seed, across all engines."""
+        if self.seed is not None and not self.deal_recorded and self.deal_actions:
+            self.stats.record(self.current_variant.name, won=False)
         variant = variant or self.current_variant
+        self.seed = (fresh_seed() & 0xffffffff) if seed is None else int(seed)
+        if not 0 <= self.seed <= 4294967295:
+            raise ValueError('Deal seed must be a 32-bit unsigned integer')
+        self.deal_actions = 0
+        self.deal_recorded = False
+        self.hint_examples = []
+        self.hint_active = False
+        self.hint_index = 0
+        self.last_hint_exclusion = None
+        self.started_at = time.monotonic()
+        self.paused_total = 0
+        self.pause_began = None
+        self.move_error = ''
+        self.seed_prompt = False
+        self.seed_input = ''
         self.rules_open = False
+        self.rules_page = 0
         if isinstance(variant, SpecialVariant):
-            self.special = (MoreBoard(variant.name) if variant.name in MORE_GAMES
-                            else NovelBoard(variant.name) if variant.name in NOVEL_GAMES
-                            else SpecialBoard(variant.name))
+            self.special = (MoreBoard(variant.name, seed=self.seed) if variant.name in MORE_GAMES
+                            else NovelBoard(variant.name, seed=self.seed) if variant.name in NOVEL_GAMES
+                            else SpecialBoard(variant.name, seed=self.seed))
             self.special_variant = variant
             self.special_won = False
             width, height = self.screen.get_size()
@@ -128,7 +155,7 @@ class SolitaireGame:
         self.painter = Painter(self.screen, layout, self.art)
         self.drag = Drag(layout)
 
-        self.table.new_deal(variant=variant)
+        self.table.new_deal(variant=variant, rng=random.Random(self.seed))
         self.state = DEALING
         self.deal = Flight(self._opening_flights(variant.deal.order), DEAL_MS)
         self.homing = None
@@ -149,9 +176,102 @@ class SolitaireGame:
 
     # -- the same toolbar/menu for both engines; the special board only adds piles --
 
+    def _changed(self):
+        self.deal_actions += 1
+        self.hint_examples = []
+        self.hint_active = False
+        self.hint_index = 0
+        self.move_error = '' 
+
+    def elapsed_seconds(self):
+        if self.started_at is None:
+            return 0.0
+        now = self.pause_began if self.pause_began is not None else time.monotonic()
+        return max(0.0, now - self.started_at - self.paused_total)
+
+    def _finish_deal(self, won):
+        if not self.deal_recorded:
+            history = (self.special.model.history if self.special is not None
+                       else self.table.history)
+            self.stats.record(self.current_variant.name, won=won,
+                              elapsed_seconds=self.elapsed_seconds() if won else None,
+                              seed=self.seed if won else None,
+                              moves=len(history) if won else None)
+            self.deal_recorded = True
+
+    def _toggle_hints(self):
+        # Each tap moves to the next *distinct* immediate move. After the
+        # final candidate the highlight switches off until tapped again.
+        if not self.hint_active:
+            self.hint_examples = immediate_hints(self)
+            self.hint_index = 0
+            self.hint_active = True
+        elif self.hint_index + 1 < len(self.hint_examples):
+            self.hint_index += 1
+        else:
+            self.hint_examples = []
+            self.hint_active = False
+            self.hint_index = 0
+
+    def _set_info_open(self, opened):
+        if opened and not self.rules_open:
+            self.pause_began = time.monotonic()
+        elif not opened and self.rules_open and self.pause_began is not None:
+            self.paused_total += time.monotonic() - self.pause_began
+            self.pause_began = None
+        self.rules_open = opened
+
+    def _rules_touch(self, point):
+        action = self.painter.rule_action(point)
+        if action == 'next':
+            self.rules_page += 1
+            return
+        if action == 'back':
+            self.rules_page = max(0, self.rules_page - 1)
+            return
+        if action == 'seed':
+            # The seed keypad is still a menu; do not charge thinking time.
+            self.rules_open = False
+            self.seed_prompt = True
+            self.seed_input = ''
+            return
+        self._set_info_open(False)
+        if action == 'replay':
+            self.new_game(seed=self.seed)
+
+    def _open_seed_keypad(self):
+        if self.pause_began is None:
+            self.pause_began = time.monotonic()
+        self.seed_prompt = True
+        self.seed_input = str(self.seed)
+
+    def _seed_token(self, token):
+        if token == 'cancel':
+            self.seed_prompt = False
+            if self.pause_began is not None:
+                self.paused_total += time.monotonic() - self.pause_began
+                self.pause_began = None
+        elif token == 'back':
+            self.seed_input = self.seed_input[:-1]
+        elif token == 'play':
+            if self.seed_input and int(self.seed_input) <= 4294967295:
+                self.new_game(seed=int(self.seed_input))
+        elif token.isdigit() and len(self.seed_input) < 10:
+            self.seed_input = (self.seed_input + token).lstrip('0') or '0'
+
+    def _seed_key(self, event):
+        if event.key in (pygame.K_ESCAPE,):
+            self._seed_token('cancel')
+        elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self._seed_token('play')
+        elif event.key == pygame.K_BACKSPACE:
+            self._seed_token('back')
+        elif event.unicode and event.unicode in '0123456789':
+            self._seed_token(event.unicode)
+
     def _special_press(self, point):
         if self.rules_open:
-            self.rules_open = False
+            self._rules_touch(point)
             return
         if self.state == CASCADE:
             self._end_cascade()
@@ -183,6 +303,7 @@ class SolitaireGame:
             if button == "reshuffle":
                 if self.layout.reshuffle_button.collidepoint(point):
                     if self.special.model.reshuffle():
+                        self._changed()
                         self.special.selected = None
                         self.sounds.fan.play()
                 return
@@ -193,7 +314,10 @@ class SolitaireGame:
             elif button == "new":
                 self.new_game()
             elif button == "rules":
-                self.rules_open = True
+                self.rules_page = 0
+                self._set_info_open(True)
+            elif button == "hint":
+                self._toggle_hints()
             else:
                 self.picker_open = True
             return
@@ -202,13 +326,18 @@ class SolitaireGame:
             self.sounds.slide.play()
         elif result == "move":
             self.sounds.place.play()
-        if result in ("move", "draw") and self.special.model.is_won():
-            self._start_special_cascade()
+        if result in ("move", "draw"):
+            self._changed()
+            if self.special.model.is_won():
+                self._start_special_cascade()
 
     def _special_undo(self):
         if self.special.model.undo():
             self.special.selected = None
             self.special_won = False
+            self.hint_examples = []
+            self.hint_active = False
+            self.hint_index = 0
             self.sounds.slide.play()
 
     # -- cards crossing the table --
@@ -272,6 +401,14 @@ class SolitaireGame:
     # -- what a touch means --
 
     def handle_event(self, event):
+        if self.seed_prompt:
+            if event.type == pygame.MOUSEBUTTONUP:
+                token = self.painter.seed_button_at(event.pos)
+                if token:
+                    self._seed_token(token)
+            elif event.type == pygame.KEYDOWN:
+                self._seed_key(event)
+            return
         if self.special is not None:
             if event.type == pygame.MOUSEBUTTONDOWN:
                 self._special_press(event.pos)
@@ -281,14 +418,20 @@ class SolitaireGame:
                 self._special_release(event.pos)
             elif event.type == pygame.KEYDOWN:
                 if self.rules_open:
-                    self.rules_open = False
+                    self._set_info_open(False)
                 elif self.state == CASCADE:
                     self._end_cascade()
                 elif self.state == WON:
                     self.new_game()
+                elif event.key == pygame.K_h:
+                    self._toggle_hints()
+                elif event.key == pygame.K_r:
+                    self.new_game(seed=self.seed)
+                elif event.key == pygame.K_d:
+                    self._open_seed_keypad()
                 elif event.key == pygame.K_n:
                     self.new_game()
-                elif event.key == pygame.K_u or (event.key == pygame.K_z and event.mod & pygame.KMOD_META):
+                elif event.key == pygame.K_u or (event.key == pygame.K_z and event.mod & (pygame.KMOD_META | pygame.KMOD_CTRL)):
                     self._special_undo()
             return
         if event.type == pygame.MOUSEBUTTONDOWN:
@@ -303,7 +446,7 @@ class SolitaireGame:
 
     def _press(self, point):
         if self.rules_open:
-            self.rules_open = False
+            self._rules_touch(point)
             return
         if self.state == CASCADE:
             self._end_cascade()  # any touch stops the cards falling
@@ -361,7 +504,10 @@ class SolitaireGame:
             elif button == "new":
                 self.new_game()
             elif button == "rules":
-                self.rules_open = True
+                self.rules_page = 0
+                self._set_info_open(True)
+            elif button == "hint":
+                self._toggle_hints()
             else:
                 self.picker_open = True
             return
@@ -381,11 +527,14 @@ class SolitaireGame:
         target = self.layout.drop_target(self.table, held)
         moves = move_to(self.table, source, count, target) if target is not None else None
         if moves is None:
+            from .hints import explain_classic_refusal
+            self.move_error = explain_classic_refusal(self.table, source, count, target)
             self.snap_back = SnapBack(cards, source, index, position, home)
             if target != source:
                 self.sounds.shove.play()  # refused; a card put back where it came from is silent
         else:
             self._commit(moves)
+            self.last_hint_exclusion = (target, source)
 
     def _release_on_the_list(self, point):
         """Any touch closes the list; letting go on the row it started on picks it."""
@@ -416,6 +565,8 @@ class SolitaireGame:
         if moves is not None:
             self.notice = None
             self.table.do(moves)
+            self._changed()
+            self.last_hint_exclusion = None
             self.sounds.fan.play()
             return
         # Refusing to deal onto an empty column is a rule, so it is refused out loud and on the table; a spent stock says nothing.
@@ -425,11 +576,17 @@ class SolitaireGame:
 
     def _key(self, event):
         if self.rules_open:
-            self.rules_open = False
+            self._set_info_open(False)
         elif self.state == CASCADE:
             self._end_cascade()
         elif self.state == WON:
             self.new_game()
+        elif event.key == pygame.K_h:
+            self._toggle_hints()
+        elif event.key == pygame.K_r:
+            self.new_game(seed=self.seed)
+        elif event.key == pygame.K_d:
+            self._open_seed_keypad()
         elif event.key == pygame.K_n:
             self.new_game()
         elif event.key == pygame.K_u or (
@@ -456,6 +613,7 @@ class SolitaireGame:
             moves, before_tidying=lambda: self._column_corners(corners))
         going_home = self._run_home_flights(action[len(moves):], corners)
         self.homing = Flight(going_home, RUN_HOME_MS) if going_home else None
+        self._changed()
         return action
 
     def _settle(self, action):
@@ -474,12 +632,24 @@ class SolitaireGame:
         self.snap_back = None
         self.deal = None  # a row taken back is not still on its way out
         self.homing = None
+        self.move_error = ''
+        self.hint_examples = []
+        self.hint_active = False
+        self.hint_index = 0
+        self.last_hint_exclusion = None
         self.sounds.slide.play()
+
+    def close(self):
+        """Record an unfinished played deal when the Juno window is closed."""
+        if self.seed is not None and not self.deal_recorded and self.deal_actions:
+            self.stats.record(self.current_variant.name, won=False)
+            self.deal_recorded = True
 
     # -- winning --
 
     def _start_special_cascade(self):
         """Use the original bouncing-card animation for all added games."""
+        self._finish_deal(won=True)
         self.state = CASCADE
         self.special_won = True
         self.cascade_painted = False
@@ -490,6 +660,7 @@ class SolitaireGame:
                                self.layout.card_width, self.layout.card_height)
 
     def _start_cascade(self):
+        self._finish_deal(won=True)
         self.state = CASCADE
         self.turning = None
         self.snap_back = None

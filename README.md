@@ -1,27 +1,29 @@
-> **Family Web Edition — 24 Games:** [Play Solitaire on any phone, tablet or PC](https://nearborn.github.io/solitaire-family/). Turn phones sideways; install from Safari Share → Add to Home Screen or Chrome's Install app option. Free, no ads, no Python installation. The app is built automatically with Pygbag using `main.py`. Desktop/Juno users should continue to run `solitaire.py`.
->
-> Web-specific capabilities: touch and mouse input bridge, responsive landscape layout, browser-crypto shuffled decks, PWA cache and installation manifest. See `CHANGELOG_v1_3.md` for the new Juno rules and game variants.
-
----
+> **Family web edition:** [Play Solitaire](https://nearborn.github.io/solitaire-family/). Free, ad-free, installable from your browser. Browser statistics stay in this browser; the Python/Juno version uses a local file.
 
 # Solitaire — twenty-four games
 
-`solitaire.py` is a twenty-four-game patience collection. Open it in Juno and press Run. Version 1.3 adds Black Hole, Zodiac, Gargantua, Beetle, Birthday and Beleaguered Castle. It also makes FreeCell supermove refusals explain the actual capacity limit, and corrects top-row spacing when a game has more foundation/stock slots than tableau columns.
+`solitaire.py` is a twenty-four-game patience collection. Open it in Juno and press Run. **Version 1.5.1** improves the earlier v1.4.1 layout, adds the combined Info/performance screen, cyclical useful hints, full-run hint boxes and fingertip-offset dragging, and renames Family Patience to **Australian Patience Temptation**. Earlier names remain supported for statistics migration. The code remains modular, with no new runtime dependencies.
 
-There is no clock, no score and nothing chasing you: every move can be taken back, and the game waits for as long as you like between them.
+Completed games now record best, average and last **time and move count** per variant; fastest and fewest-move performances are tracked separately. All 24 variants have grouped four-star difficulty categories, seeded dealing and retained rules. See `GAME_GUIDE.md` for controls, probabilities, and detailed Australian Patience Temptation rules.
 
 It does not fit in one file. `solitaire.py` is the way in and the file to Run; the game itself is the `game` folder beside it — `cards.py`, `rules.py`, `table.py`, `layout.py`, `sheet.py`, `sounds.py`, `motion.py`, `drag.py`, `paint.py` and `play.py`, which is the object all of them are assembled into. `assets` holds one card sheet and twelve recordings.
 
 
-## Version 1.3 — six more games
+## Version 1.5.1 quick start (Juno)
 
-The six additions use the original card sprites, toolbar, same undo/new/rules/menu controls, and click-or-drag interaction. The original eighteen games remain available.
+Open `solitaire.py`, press Run, and use landscape orientation. **Undo / Hint** sit together with a small gap before **New / game selector / Info**. Select a game from the two-column grouped menu, sorted broadly by difficulty. Tap **Hint** repeatedly to see alternative immediate moves, with the full moved packet bounded, or to turn hints off. Tap **Info** for your current deal seed, personal W/L results, best/average/last winning time and moves, novice rules, Replay and Enter seed controls. **New** deals a fresh random game; Enter seed lets you reproduce a particular deal. Statistics are saved locally across runs. The older recorded wins and losses are retained if the variant is renamed.
+
+For theoretical versus practical win-rate estimates, documented game rules, and important caveats, see **`GAME_GUIDE.md`**. These probabilities are external estimates, not measurements from this app.
+
+## Current catalogue — six recently added / updated games (v1.4)
+
+The six additions use the original card sprites, toolbar, same undo/new/rules/menu controls, and click-or-drag interaction. The other games remain available; Birthday is removed from the selectable list.
 
 - **Black Hole:** Place the Ace of Spades at the centre and deal seventeen fans of three cards. Tap an exposed fan card to add it to the single foundation when its rank is adjacent to the current foundation card. King wraps to Ace; suits are ignored. Empty all seventeen fans.
 - **Zodiac:** Two 52-card decks. Eight cards occupy the Equator cells, twenty-four cards start the Zodiac tableau, and the other seventy-two are in stock. During Phase 1, build on the Zodiac in suit, ascending *or* descending (no Ace/King wrap), using an Equator card or the top of waste. Play waste into empty Equator cells. Zodiac piles are locked until all stock and waste cards have been packed. Stock has unlimited redeals. During Phase 2, expose cards from the Equator/Zodiac to fill eight foundations: four ascend A–K in suit, four descend K–A in suit.
 - **Gargantua:** Double-deck Klondike with nine tableau columns and eight suit foundations. Stock deals one card and is limited to **two total passes** (one recycle). Tableau rules are normal Klondike.
 - **Beetle:** Double-deck Spider-family game. Deal 44 cards **face up** across ten columns, leaving 60 cards in stock. Build down in any suit; only same-suit descending groups can be carried as a unit. Clear eight King-to-Ace suit runs. All ten tableau columns must contain a card to deal a stock row.
-- **Birthday (Der Geburtstag):** German one-deck birthday patience. The configurable example target is **1956**, creating four foundation bases 2♠, 10♥, 6♦, 7♣. Draw one to waste, then build foundations upward in suit, wrapping from King to Ace; you have **four stock passes**. This is the *four-digit-target* ruleset, not the unrelated random shared-base variant found on some websites. Change `BIRTHDAY_TARGET` near the top of `game/novel_games.py` to any four-digit target **without zeroes**.
+- **Australian Patience Temptation:** Our custom Australian Patience variant. Tableau groups build one rank up **or** down in suit and must keep direction when joined. Each of the four suit foundations independently builds A→K or K→A. Yukon-style packet moves remain, empty columns accept **Aces or Kings**, and there is one waste redeal.
 - **Beleaguered Castle:** Remove the four Aces to the foundations, deal the remaining 48 cards into eight columns of six. Move one exposed card at a time onto a card one rank higher regardless of suit. Empty columns take any card. Foundations build up in suit from Ace to King.
 
 ### FreeCell explanation
@@ -30,7 +32,7 @@ Standard FreeCell allows the game to transport a correctly ordered sequence usin
 
 ### Running regression tests
 
-From the `Solitaire` folder, run `python -m unittest discover -s tests -v`. Model tests use only the Python standard library and do not require Juno/Pygame. Interactive gameplay still requires Pygame (already provided in Juno). The suite covers the original games plus the new deals, win checks, stock passes, model reversibility, card totals, and FreeCell sequence limits.
+From the `Solitaire` folder, run `python -m unittest discover -s tests -v`. Model tests use only the Python standard library and do not require Juno/Pygame. Interactive gameplay still requires Pygame (already provided in Juno). The suite covers the original games plus the new deals, win checks, stock passes, model reversibility, card totals, FreeCell sequence limits, and v1.4.1 screen geometry.
 
 ## The original six games
 
@@ -91,7 +93,7 @@ Drag a card (or legal sequence) onto its destination, exactly as with the
 original games. Alternatively, **tap a card, then tap its destination**; this
 helps with small grid gaps. Tap a selected card again to attempt to send it
 to its foundation. The top-bar **Undo**, **New**, and **game selection** controls
-are the originals, with the original large hit regions, plus a new **Rules** button displaying four short
+are the originals, with the original large hit regions, plus an **Info** button displaying beginner
 points for the current game. Tap the stock to turn a card where applicable.
 Undo reverses a whole logical move.
 
@@ -102,7 +104,7 @@ one matching card to move it immediately; if several cards match, the game
 highlights all choices for you to tap. Alternatively, tap the card first and
 tap a highlighted gap (or drag it there). Tap the selected card again when
 it has only one destination to move it automatically. When Addiction has no
-legal moves, the **Shuffle** button beside **Rules** in the top toolbar becomes enabled, for up
+legal moves, the **Shuffle** button beside **Info** in the top toolbar becomes enabled, for up
 to three reshuffles. It remains disabled while a legal move is available.
 
 **Free cells, flipper cells, foundations, empty tableau columns and waste
@@ -142,11 +144,11 @@ the difficulty labels are relative, not measured win-rate guarantees.
 uses **tap card, tap its matching partner**, or tap a King once; tap stock to
 reveal another waste card or, when empty, to use its one allowed redeal. Scorpion II and Eight Off support the familiar
 **drag** or **tap source, tap destination** controls. Australian +1 plays like
-Australian Patience with a one-time stock recycle. Undo, New, Rules and the
+Australian Patience with a one-time stock recycle. Undo, New, Info and the
 original cascading win animation remain available.
 
 **Addiction Shuffle correction:** Its own fifth control is now placed **beside
-Rules in the top toolbar**, within the same safe width as Undo, New, and game
+Info in the top toolbar**, within the same safe width as Undo, New, and game
 selection. It is no longer behind the large top-left app control. It activates
 only when no legal gap moves remain and reshuffles remain.
 

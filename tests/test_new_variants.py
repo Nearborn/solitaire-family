@@ -22,7 +22,7 @@ class Additions(unittest.TestCase):
         self.assertEqual(len(VARIANTS)+len(SPECIAL_VARIANTS), 24)
         for game in VARIANTS + SPECIAL_VARIANTS:
             self.assertIn(game.name, QUICK_RULES)
-            self.assertEqual(len(QUICK_RULES[game.name]), 4)
+            self.assertEqual(len(QUICK_RULES[game.name]), 6)
 
     def test_australian_recycle_once_and_undo(self):
         m = ExtraGame('Australian Patience (One Redeal)', 11)

@@ -1,4 +1,4 @@
-"""Four concise in-game rule reminders for each table.
+"""Six concise in-game rule reminders for each table.
 
 Presentation only; no gameplay logic depends on these descriptions.
 """
@@ -75,6 +75,12 @@ QUICK_RULES = {
         "The stock turns one card at a time to the waste.",
         "When stock empties, tap it to recycle waste ONCE.",
     ),
+    "Australian Patience Temptation": (
+        "Each suit foundation starts at Ace (build up) OR King (build down); no wrapping. All 4 may choose independently.",
+        "Build up OR down by suit. Joined ordered runs must keep the same direction.",
+        "Lift any exposed card plus the packet below it, even if unordered. Empty columns accept Aces or Kings.",
+        "Draw one at a time; recycle the waste ONCE when the stock is empty.",
+    ),
     "Eight Off": (
         "Eight columns of six cards; four of eight reserve cells start occupied.",
         "Build tableau down in SUIT; empty columns accept Kings only.",
@@ -135,12 +141,6 @@ QUICK_RULES = {
         "Zodiac cards cannot be moved in Phase 1; unlimited waste redeals.",
         "PHASE 2: with stock/waste empty, build four A-up and four K-down suits.",
     ),
-    "Birthday": (
-        "German Der Geburtstag: preset target 1956 (editable in novel_games.py).",
-        "Four base cards are 2, 10, 6 and 7 (one in each suit).",
-        "Play waste to foundations in rising suit order, wrapping King to Ace.",
-        "Four stock passes total; clear all 52 cards to win.",
-    ),
     "Beleaguered Castle": (
         "Four Aces begin foundations; eight six-card tableau rows.",
         "Only a row's exposed top card can move (one card at a time).",
@@ -148,3 +148,33 @@ QUICK_RULES = {
         "Empty rows accept any card; build suit foundations Ace to King.",
     ),
 }
+
+# A small second page of game-specific beginner guidance, not algorithmic advice.
+LEARNER_NOTES = {
+    "Klondike": ("Only the exposed top card of the waste can be played.", "Turning over a covered tableau card often opens useful moves."),
+    "Klondike Draw Three": ("Each stock tap exposes up to three cards as one draw.", "Plan which waste cards to uncover before spending the stock."),
+    "Yukon": ("A face-up card can be moved with an unordered tail underneath it.", "Expose face-down cards by moving the packets covering them."),
+    "Spider (One Suit)": ("Order all ranks from King down to Ace to remove a full sequence.", "Move ordered packets to reveal the cards underneath."),
+    "Spider (Two Suits)": ("Different suits may sit together but only one-suit runs move together.", "Create empty columns to reorganise long sequences."),
+    "Spider (Four Suits)": ("Mixed-suit stacks block moving large packets.", "Use empty columns strategically before dealing another row."),
+    "Gargantua": ("The two decks mean each suit foundation is filled twice.", "A stock pass is exhausted when all stock cards have been seen."),
+    "Beetle": ("Every initial tableau card is visible.", "A complete single-suit sequence disappears automatically."),
+    "FreeCell": ("A legal run needs alternate colours and ranks decreasing by one.", "If a long run fails, make space in free cells or empty columns."),
+    "Penguin": ("The beak is the starting rank of all four foundations.", "Ranks wrap from Ace to King on both the tableau and foundations."),
+    "Australian Patience": ("The moved packet below your selected card need not be ordered.", "Cards are all visible from the start; manage the waste carefully."),
+    "Australian Patience (One Redeal)": ("When the stock empties, tapping it gives one more full pass.", "The waste's top card is the only waste card available."),
+    "Australian Patience Temptation": ("To join two ordered runs, both must ascend or both descend.", "An Ace or King opens an empty column; the first join decides its direction."),
+    "Old Patience / Sir Tommy": ("Choose which waste pile to bury a drawn card on.", "Once buried, a waste card cannot be recovered except by uncovering it."),
+    "Addiction Solitaire": ("Try to build each row as 2, 3 ... King of one suit.", "Only blocked layouts may be reshuffled; kept prefixes stay in place."),
+    "Maze Solitaire": ("The grid forms a circular sequence, not separate vertical columns.", "Look to either neighbour of a gap for a same-suit continuation."),
+    "Eight Off": ("Four free cells start occupied and four are empty.", "Empty columns only accept Kings; use free cells to shift ordered runs."),
+    "Golf": ("Only a top exposed tableau card is eligible.", "A King on discard blocks every tableau move until a new draw."),
+    "TriPeaks": ("A card is available only after both cards covering it are removed.", "Clear the 28 tableau cards; stock cards need not be exhausted."),
+    "Relaxed Pyramid": ("The pair must sum to 13: e.g. 9+4, Q+A, or 10+3.", "A pyramid card is exposed after the two below it are cleared."),
+    "Scorpion II": ("Packets can be moved with all exposed cards beneath them.", "Only full same-suit King-to-Ace columns count as finished."),
+    "Black Hole": ("A King may connect to an Ace on the central pile.", "Each fan exposes only its outermost card; plan which fan to open."),
+    "Zodiac": ("Phase one places cards into Zodiac piles, not foundations.", "Phase two starts only after the stock and waste are both empty."),
+    "Beleaguered Castle": ("All cards are face up, and there is no stock.", "Move only one exposed card; empty tableau columns can take any rank."),
+}
+for _name, _extra in LEARNER_NOTES.items():
+    QUICK_RULES[_name] = QUICK_RULES[_name] + _extra

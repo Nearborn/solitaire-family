@@ -48,6 +48,21 @@ window.solitaireDealSeed = function () {
   return Array.from(values, v => v.toString(16).padStart(8, '0')).join('');
 };
 window.solitaireLastDealSeed = null;
+// Private, origin-scoped browser records. The key is independent of the
+// application/cache version, so future updates retain the same records.
+const SOLITAIRE_STATS_KEY = 'nearborn.solitaire-family.statistics';
+window.solitaireLoadStats = () => {
+  try { return localStorage.getItem(SOLITAIRE_STATS_KEY) || '{}'; }
+  catch (_) { return '{}'; }
+};
+window.solitaireSaveStats = raw => {
+  try {
+    const value = String(raw);
+    JSON.parse(value);
+    localStorage.setItem(SOLITAIRE_STATS_KEY, value);
+    return true;
+  } catch (_) { return false; }
+};
 </script>
 <style id="solitaire-viewport-css">
 /* Pygbag's default CSS caps the portrait-sized canvas but never enlarges it.
@@ -101,7 +116,7 @@ index.write_text(html, encoding="utf-8")
 precache = ["./" + p.name for p in web.iterdir()
             if p.is_file() and p.suffix.lower() in
             (".html", ".js", ".wasm", ".data", ".apk", ".zip", ".png", ".webmanifest")]
-worker = """const CACHE = 'solitaire-v1.5.0';
+worker = """const CACHE = 'solitaire-v1.5.1';
 const FILES = __FILES__;
 self.addEventListener('install', event => event.waitUntil((async () => {
   const cache = await caches.open(CACHE);

@@ -10,7 +10,7 @@ CARD_ART_HEIGHT = 60
 MIN_CARD_WIDTH = CARD_ART_WIDTH  # a tiny canvas still gets a table
 
 # The app's buttons sit across the top of the screen; nothing is drawn under them.
-IS_WEB = sys.platform == 'emscripten'
+IS_WEB = sys.platform == "emscripten"
 CHROME_BAND = 78 if IS_WEB else 180
 CHROME_LEADING = 12 if IS_WEB else 180
 CHROME_TRAILING = 12 if IS_WEB else 348
@@ -44,7 +44,7 @@ MIN_FAN = 2
 BUTTON_BAND_FRACTION = 1, 2  # of the chrome band's height
 BUTTON_ASPECT = 8, 5
 VARIANT_BUTTON_ASPECT = 3, 1  # wider: a name, four dots and the arrow
-MIN_BUTTON_HEIGHT = 38 if IS_WEB else 40
+MIN_BUTTON_HEIGHT = 40
 
 PICKER_ROW_ASPECT = 5  # plate-heights across
 PICKER_PADDING_DIVISOR = 10
@@ -104,7 +104,8 @@ class Layout:
         self.tableau_height = max(self.card_height,
                                   height - self.scaled(BOTTOM_MARGIN) - self.tableau_top)
 
-        self.undo_button, self.new_button, self.variant_button, self.rules_button = self._buttons()
+        (self.undo_button, self.new_button, self.hint_button,
+         self.variant_button, self.rules_button) = self._buttons()
         self.button_font_height = max(12, self.undo_button.height // 2)
 
     def scaled(self, art_length):
@@ -113,27 +114,94 @@ class Layout:
     # -- the buttons the game draws for itself --
 
     def _buttons(self):
-        """Three plates, centred in the strip the app's buttons leave free."""
-        free_left = CHROME_LEADING
-        free_width = max(1, self.width - CHROME_LEADING - CHROME_TRAILING)
+        """Separate Undo+Hint from New+Game+Info by a deliberate half-plate gap."""
+        buttons, font_height = self.toolbar_buttons(self.width, extra=False)
+        self.button_font_height = font_height
+        return (buttons['undo'], buttons['new'], buttons['hint'],
+                buttons['variant'], buttons['info'])
 
-        numerator, denominator = BUTTON_BAND_FRACTION
-        height = max(MIN_BUTTON_HEIGHT, CHROME_BAND * numerator // denominator)
-        if _plate_row_width(height, include_rules=True) > free_width:
-            # Shrink the row rather than let a plate slide under a button.
-            height = max(1, height * free_width // _plate_row_width(height, include_rules=True))
-        width = _by(height, BUTTON_ASPECT)
-        gap = height // 2
+    @staticmethod
+    def _toolbar_width(height, count):
+        widths = [height * 8 // 5] * (count - 1) + [height * 3]
+        # Width includes two control-group gaps, one oversized separator.
+        gap = max(2, height // 4)
+        separator = max(gap, height * 8 // 10)
+        return sum(widths) + gap * (count - 2) + separator
 
-        left = free_left + (free_width - _plate_row_width(height, include_rules=True)) // 2
+    @staticmethod
+    def toolbar_buttons(width, extra=False):
+        """Return rectangles keyed by action, with menu groups kept contiguous.
+
+        Used by both classic and Addiction's extra Shuffle control.
+        """
+        leading, trailing = CHROME_LEADING, CHROME_TRAILING
+        available = max(1, width - leading - trailing)
+        order = ['undo', 'hint', 'new', 'variant', 'info']
+        if extra:
+            order.append('shuffle')
+        height = min(90, CHROME_BAND // 2)
+        while height > 15 and Layout._toolbar_width(height, len(order)) > available:
+            height -= 1
+        gap = max(2, height // 4)
+        separator = max(gap, height * 8 // 10)
+        widths = [height * 3 if name == 'variant' else height * 8 // 5
+                  for name in order]
+        span = sum(widths) + (len(order) - 2) * gap + separator
+        x = leading + (available - span) // 2
         top = (CHROME_BAND - height) // 2
-        variant_left = left + 2 * (width + gap)
-        return (pygame.Rect(left, top, width, height),
-                pygame.Rect(left + width + gap, top, width, height),
-                pygame.Rect(variant_left, top,
-                            _by(height, VARIANT_BUTTON_ASPECT), height),
-                pygame.Rect(variant_left + _by(height, VARIANT_BUTTON_ASPECT) + gap,
-                            top, width, height))
+        rects = {}
+        for i, (name, w) in enumerate(zip(order, widths)):
+            rects[name] = pygame.Rect(x, top, w, height)
+            x += w + (separator if name == 'hint' else gap)
+        return rects, max(11, height // 2)
+
+    def _picker_geometry(self, count):
+        """Two-column catalogue, sized to the available space BELOW Juno chrome.
+
+        Do not cap rows at a fixed number of screen pixels: high-DPI iOS
+        displays may report a much larger drawable surface than older phones.
+        The same rectangles are used by the painter and touch hit-testing.
+        """
+        from .catalog import MENU_COLUMNS, ORDERED_NAMES
+        if count != len(ORDERED_NAMES):
+            return None
+
+        edge = max(8, min(self.width // 110, self.height // 36))
+        # Close, sound and Juno overlay controls occupy the screen's top band.
+        # A list starting at y=0 was obscured by those controls.
+        toolbar_bottom = max(self.undo_button.bottom, self.rules_button.bottom,
+                             self.variant_button.bottom)
+        safe_top = max(toolbar_bottom + max(10, self.height // 90),
+                       self.height // 9)
+        safe_top = min(safe_top, self.height - 40)
+        panel = pygame.Rect(edge, safe_top, self.width - 2 * edge,
+                            self.height - safe_top - edge)
+
+        col_margin = max(9, min(self.width // 60, self.height // 22))
+        col_gap = max(12, min(self.width // 75, self.height // 25))
+        col_width = (panel.width - 2 * col_margin - col_gap) // 2
+        lefts = (panel.left + col_margin,
+                 panel.left + col_margin + col_width + col_gap)
+        row_count = max(sum(1 + len(games) for _, games in groups)
+                        for groups in MENU_COLUMNS)
+        vertical_pad = max(5, min(panel.height // 45, self.height // 45))
+        row_height = max(1, (panel.height - 2 * vertical_pad) // row_count)
+
+        rows_by_name = {}
+        headers = []
+        for col, groups in enumerate(MENU_COLUMNS):
+            y = panel.top + vertical_pad
+            for section, games in groups:
+                headers.append((section, pygame.Rect(lefts[col], y, col_width, row_height)))
+                y += row_height
+                for name in games:
+                    rows_by_name[name] = pygame.Rect(lefts[col], y, col_width, row_height)
+                    y += row_height
+        return panel, [rows_by_name[name] for name in ORDERED_NAMES], headers
+
+    def picker_headers(self, count):
+        geometry = self._picker_geometry(count)
+        return geometry[2] if geometry else []
 
     # -- the list of rule sets that plate opens --
 
@@ -161,6 +229,9 @@ class Layout:
         return max(0, min(self.variant_button.left, self.width - self.picker_width))
 
     def picker_panel(self, count):
+        geometry = self._picker_geometry(count)
+        if geometry:
+            return geometry[0]
         if count > 12:
             width = min(self.width - 12, max(480, min(830, self.picker_width * 2)))
             height = ((count + 1) // 2) * self.picker_row_height(count) + 2 * self._picker_padding()
@@ -175,6 +246,9 @@ class Layout:
         return panel
 
     def picker_rows(self, count):
+        geometry = self._picker_geometry(count)
+        if geometry:
+            return geometry[1]
         panel = self.picker_panel(count)
         padding = self._picker_padding()
         height = self.picker_row_height(count)
@@ -285,6 +359,8 @@ class Layout:
             return "undo"
         if self.new_button.collidepoint(point):
             return "new"
+        if self.hint_button.collidepoint(point):
+            return "hint"
         if self.variant_button.collidepoint(point):
             return "variant"
         if self.rules_button.collidepoint(point):

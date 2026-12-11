@@ -291,7 +291,7 @@ ADDITIONAL_GAMES = (
 )
 
 
-EXTRA_FAMILY_GAMES = ADDITIONAL_GAMES + ("Australian Patience (One Redeal)", "Eight Off")
+EXTRA_FAMILY_GAMES = ADDITIONAL_GAMES + ("Australian Patience (One Redeal)", "Australian Patience Temptation", "Eight Off")
 
 
 class SpecialVariant:
@@ -316,6 +316,7 @@ SPECIAL_VARIANTS = (
     SpecialVariant("Addiction Solitaire", "Addiction", 13, 0),
     SpecialVariant("Maze Solitaire", "Maze", 9, 0),
     SpecialVariant("Australian Patience (One Redeal)", "Australian +1", 7, 4, True, True),
+    SpecialVariant("Australian Patience Temptation", "Temptation", 7, 4, True, True),
     SpecialVariant("Eight Off", "Eight Off", 8, 4),
     SpecialVariant("Golf", "Golf", 7, 0, True, True),
     SpecialVariant("TriPeaks", "TriPeaks", 10, 0, True, True),
@@ -327,6 +328,5 @@ SPECIAL_VARIANTS = (
 SPECIAL_VARIANTS += (
     SpecialVariant("Black Hole", "Black Hole", 17, 1),
     SpecialVariant("Zodiac", "Zodiac", 12, 8, True, True),
-    SpecialVariant("Birthday", "Birthday", 4, 4, True, True),
     SpecialVariant("Beleaguered Castle", "Castle", 8, 4),
 )

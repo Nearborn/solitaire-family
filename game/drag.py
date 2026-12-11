@@ -7,6 +7,16 @@ TAP_SLOP = 8  # how far a finger may wander and still be a tap, in the card's ow
 DOUBLE_TAP_MS = 320
 
 
+def dragged_card_position(point, card_width, card_height):
+    """Place the dragged card's TOP-RIGHT corner near the fingertip.
+
+    The finger remains just to the right and above that corner, so the card
+    and its top-left rank are fully visible. Shared by every board engine.
+    """
+    return (point[0] - card_width - max(2, card_width // 8),
+            point[1] + max(2, card_height // 14))
+
+
 class Drag:
     def __init__(self, layout):
         self.layout = layout
@@ -50,7 +60,10 @@ class Drag:
                          abs(point[1] - self.press_point[1]))
             self.moved = travel > self.slop
             became_a_drag = self.moved
-        self.position = (point[0] - self.grab[0], point[1] - self.grab[1])
+        # The fingertip is just beyond the card's upper-right corner.
+        if self.moved:
+            self.position = dragged_card_position(
+                point, self.layout.card_width, self.layout.card_height)
         return became_a_drag
 
     def cards(self, table):

@@ -3,6 +3,9 @@ import pygame
 
 from .cards import DIAMONDS, HEARTS, SUITS
 from .quick_rules import QUICK_RULES
+from .catalog import DIFFICULTY
+from .stats import info_lines
+from .layout import CHROME_BAND
 
 COLOR_TABLE = (30, 92, 68)
 COLOR_BUTTON = (238, 242, 246)
@@ -47,6 +50,8 @@ class Painter:
         self.title_font = _font(int(short_side * TITLE_FONT_FRACTION))
         self.hint_font = _font(int(short_side * HINT_FONT_FRACTION))
         self.button_font = _font(layout.button_font_height)
+        self.rule_actions = {}
+        self.seed_buttons = {}
         # Drawn once rather than per frame: the plate is redrawn on every tick of an animation.
         dot = max(4, layout.variant_button.height // PLATE_DOT_FRACTION)
         self.dots = tuple(_dot(dot, COLOR_DOT_RED if suit in (HEARTS, DIAMONDS)
@@ -60,16 +65,20 @@ class Painter:
         if game.special is not None:
             game.special.draw(self.screen, self.art, self.layout)
             self._draw_buttons(game)
+            self._draw_hint_and_seed(game)
             self._draw_picker(game)
             self._draw_rules(game)
+            self._draw_seed_prompt(game)
             return
         self._draw_row(game)
         self._draw_columns(game)
         self._draw_buttons(game)
         self._draw_moving_cards(game)
         self._draw_notice(game)
+        self._draw_hint_and_seed(game)
         self._draw_picker(game)
         self._draw_rules(game)
+        self._draw_seed_prompt(game)
 
     def _draw_row(self, game):
         table = game.table
@@ -137,13 +146,15 @@ class Painter:
                           enabled=can_undo, pressed=game.pressed == "undo")
         self._draw_button(self.layout.new_button, "New",
                           enabled=True, pressed=game.pressed == "new")
+        self._draw_button(self.layout.hint_button, "Hint",
+                          enabled=True, pressed=game.pressed == "hint" or game.hint_active)
         variant = game.current_variant
         self._draw_button(self.layout.variant_button, variant.short_name,
                           enabled=True,
                           pressed=game.pressed == "variant" or game.picker_open,
                           suits=variant.suits if variant.shows_suits else (),
                           arrow=True)
-        self._draw_button(self.layout.rules_button, "Rules", enabled=True,
+        self._draw_button(self.layout.rules_button, "Info", enabled=True,
                           pressed=game.pressed == "rules" or game.rules_open)
         if game.special is not None and game.special.model.is_addiction:
             m = game.special.model
@@ -223,11 +234,16 @@ class Painter:
         count = len(game.variants)
         panel = self.layout.picker_panel(count)
         corner = self.layout.picker_corner
-        inset = self.layout.picker_inset
+        inset = max(7, min(self.layout.picker_inset, panel.width // 70))
         self._draw_sheet_shadow(panel, corner)
         pygame.draw.rect(self.screen, COLOR_PICKER_SHEET, panel, border_radius=corner)
 
         rows = self.layout.picker_rows(count)
+        for title, header_rect in self.layout.picker_headers(count):
+            font = _font(max(14, int(header_rect.height * .70)))
+            label = font.render(title, True, COLOR_PICKER_TICK)
+            self.screen.blit(label, label.get_rect(midleft=(header_rect.left + inset,
+                                                           header_rect.centery)))
         chosen = next((index for index, variant in enumerate(game.variants)
                        if variant is game.current_variant), None)
         for index, rect in enumerate(rows):
@@ -240,88 +256,333 @@ class Painter:
                 pygame.draw.line(self.screen, COLOR_PICKER_HAIRLINE,
                                  (rect.left + inset, rect.top),
                                  (rect.right - inset, rect.top))
-            # Fit every entry inside its actual row, including on compact
-            # landscape phones when twelve options are shown.
+
             label = game.variants[index].name
-            font = self.button_font
+            tick_size = max(6, int(rect.height * PICKER_TICK_FRACTION))
+            # Place the selected tick BEFORE its name, not over the stars.
+            text_left = (rect.left + inset + tick_size + max(4, rect.height // 8)
+                         if marked else rect.left + inset)
+            radius, step, right_margin = self._star_metrics(rect)
+            stars_width = 2 * radius + 3 * step + right_margin
+            available = max(20, rect.right - text_left - stars_width - inset)
+            font_size = max(13, min(self.layout.button_font_height,
+                                    int(rect.height * .70)))
+            font = _font(font_size)
             text = font.render(label, True, COLOR_BUTTON_TEXT)
-            available = rect.width - inset * 2 - (rect.height if marked else 0)
-            if text.get_width() > available or text.get_height() > rect.height * 9 // 10:
-                font_size = min(self.layout.button_font_height,
-                                max(10, rect.height * 8 // 10))
+            while (text.get_width() > available or text.get_height() > rect.height * .90) and font_size > 12:
+                font_size -= 1
                 font = _font(font_size)
                 text = font.render(label, True, COLOR_BUTTON_TEXT)
-                while text.get_width() > available and font_size > 10:
-                    font_size -= 1
-                    text = _font(font_size).render(label, True, COLOR_BUTTON_TEXT)
-            self.screen.blit(text, text.get_rect(midleft=(rect.left + inset, rect.centery)))
+            self.screen.blit(text, text.get_rect(midleft=(text_left, rect.centery)))
+            self._draw_stars(rect, DIFFICULTY.get(label, 2))
             if marked:
                 self._draw_tick(rect, inset)
 
+    @staticmethod
+    def _star_metrics(rect):
+        radius = max(4, min(24, int(rect.height * .22)))
+        return radius, 2 * radius + max(3, rect.height // 14), max(10, rect.height // 5)
+
+    def _draw_stars(self, rect, count):
+        """Four-level difficulty, with stars that scale with Retina screens."""
+        import math
+        radius, step, right_margin = self._star_metrics(rect)
+        right = rect.right - right_margin - radius
+        cy = rect.centery
+        for i in range(count):
+            cx = right - (count - 1 - i) * step
+            pts = []
+            for j in range(10):
+                angle = -math.pi / 2 + math.pi * j / 5
+                r = radius if j % 2 == 0 else radius * .44
+                pts.append((int(cx + r * math.cos(angle)),
+                            int(cy + r * math.sin(angle))))
+            pygame.draw.polygon(self.screen, (206, 147, 38), pts)
+
+    def _hint_rect(self, game, ref, count=1, destination=False):
+        """Outline a whole SOURCE packet, but only the DESTINATION top card.
+
+        Special tableau destinations are specified as ('t', column, 0)
+        regardless of height. Treating that zero as a card start wrongly
+        highlights the whole column (notably FreeCell and Eight Off).
+        """
+        if game.special is not None:
+            if ref[0] != 't':
+                for rect, candidate in reversed(game.special.regions):
+                    if candidate == ref:
+                        return rect.copy()
+                return None
+            pile = game.special.model.tableau[ref[1]]
+            available = [(idx, rect) for rect, candidate in game.special.regions
+                         if candidate is not None and candidate[0] == 't'
+                         and candidate[1] == ref[1]
+                         for idx in [candidate[2]]]
+            if not available:
+                return None
+            # Empty tableau shows its one placeholder; occupied piles use
+            # the most exposed card as the receiver, never the whole fan.
+            last_idx, last = max(available, key=lambda item: item[0])
+            if destination or not pile:
+                return last.copy()
+            start = ref[2]
+            first = next((rect for idx, rect in available if idx == start), None)
+            if first is None or start > last_idx:
+                return None
+            result = first.copy()
+            result.height = last.bottom - first.top
+            return result
+        if ref[0] == 'tableau':
+            pile = game.table.pile(ref)
+            if not pile:
+                return self.layout.pile_rect(ref)
+            n = 1 if destination else count
+            first = self.layout.card_rect(ref, len(pile) - n, pile)
+            last = self.layout.card_rect(ref, len(pile) - 1, pile)
+            result = first.copy()
+            result.height = last.bottom - first.top
+            return result
+        return self.layout.pile_rect(ref)
+
+    def _draw_hint_and_seed(self, game):
+        """Only show hints on the board: statistics and seed belong in Info."""
+        if game.picker_open or game.rules_open or game.seed_prompt:
+            return
+        width, _ = self.screen.get_size()
+        caption_y = (self.layout.hint_button.bottom + CHROME_BAND) // 2
+        if game.move_error and not game.hint_active:
+            warn = _font(max(15, min(23, self.layout.hint_button.height // 2))).render(
+                game.move_error, True, (255, 230, 172))
+            if warn.get_width() > width - 22:
+                warn = pygame.transform.smoothscale(warn, (width-22,warn.get_height()))
+            self.screen.blit(warn, warn.get_rect(center=(width//2, caption_y)))
+        if not game.hint_active:
+            return
+        if not game.hint_examples:
+            caption = 'Hint: no useful immediate moves'
+        else:
+            src, dst, caption, count = game.hint_examples[game.hint_index]
+            caption = 'Hint %d/%d: %s' % (
+                game.hint_index + 1, len(game.hint_examples), caption)
+        note = _font(max(15, min(23, self.layout.hint_button.height // 2))).render(
+            caption, True, (255, 238, 165))
+        if note.get_width() > width - 22:
+            note = pygame.transform.smoothscale(note, (width - 22, note.get_height()))
+        self.screen.blit(note, note.get_rect(center=(width // 2, caption_y)))
+        if not game.hint_examples:
+            return
+        src, dst, _, count = game.hint_examples[game.hint_index]
+        highlights = ((src, (113, 228, 170), count, False),)
+        if dst != src:  # stock draw has just one actionable location
+            highlights += ((dst, (255, 207, 64), 1, True),)
+        for ref, ink, n, is_destination in highlights:
+            rect = self._hint_rect(game, ref, n, destination=is_destination)
+            if rect is not None:
+                pygame.draw.rect(self.screen, ink, rect,
+                                 max(2, min(rect.width // 18, 8)), border_radius=5)
+
+    def rule_action(self, point):
+        for label, rect in self.rule_actions.items():
+            if rect.collidepoint(point):
+                return label
+        return None
+
+    @staticmethod
+    def _wrap_rule(text, font, max_width):
+        """Measure wrapped words using the actual Pygame font metrics."""
+        lines = []
+        current = ''
+        for word in text.split():
+            trial = (current + ' ' + word).strip()
+            if current and font.size(trial)[0] > max_width:
+                lines.append(current)
+                current = word
+            else:
+                current = trial
+        if current:
+            lines.append(current)
+        return lines or ['']
+
     def _draw_rules(self, game):
-        """A responsive four-point help sheet, shared by all twelve games."""
+        """Readable Info screen containing deal, outcome, performance and rules.
+
+        Large landscape displays include statistics and rules together. On
+        shorter viewports, an overview page precedes paginated rule pages;
+        this avoids shrinking everything to illegible text.
+        """
+        self.rule_actions = {}
         if not game.rules_open:
             return
         width, height = self.screen.get_size()
         veil = pygame.Surface((width, height), pygame.SRCALPHA)
-        veil.fill((5, 27, 22, 180))
+        veil.fill((5, 27, 22, 203))
         self.screen.blit(veil, (0, 0))
 
         name = game.current_variant.name
         bullets = QUICK_RULES.get(name, ())
-        max_width = min(int(width * .88), max(410, int(height * 1.50)))
-        panel = pygame.Rect(0, 0, max_width, 1)
-        margin = max(16, min(32, height // 23))
-        font_size = max(15, min(27, height // 24))
-        # Keep the whole sheet on screen without shrinking the button bar.
-        for size in range(font_size, 13, -1):
-            font = _font(size)
-            line_height = max(20, round(font.get_height() * 1.30))
-            lines = []
-            for bullet in bullets:
-                words, current = bullet.split(), ""
-                wrapped = []
-                for word in words:
-                    trial = (current + " " + word).strip()
-                    if current and font.size(trial)[0] > max_width - 2 * margin - 18:
-                        wrapped.append(current)
-                        current = word
-                    else:
-                        current = trial
-                if current:
-                    wrapped.append(current)
-                lines.append(wrapped)
-            total_lines = sum(map(len, lines))
-            target_height = margin * 3 + 55 + total_lines * line_height + len(bullets) * 8
-            if target_height < height * .89 or size == 14:
-                break
-        panel.height = min(height - 14, target_height)
-        panel.center = (width // 2, height // 2)
-        self._draw_sheet_shadow(panel, max(12, margin // 2))
-        pygame.draw.rect(self.screen, COLOR_PICKER_SHEET, panel,
-                         border_radius=max(12, margin // 2))
+        compact = height < 650
+        per_page = 2 if compact else 3 if height < 850 else 4
+        if compact:
+            page_count = 1 + (len(bullets) + per_page - 1) // per_page
+        else:
+            page_count = max(1, (len(bullets) + per_page - 1) // per_page)
+        game.rules_page = max(0, min(game.rules_page, page_count - 1))
+        show_stats = not compact or game.rules_page == 0
+        rules_page = game.rules_page - (1 if compact else 0)
+        page_bullets = (bullets[rules_page * per_page:(rules_page + 1) * per_page]
+                        if rules_page >= 0 else ())
+        label = 'Overview' if compact and show_stats else 'Rules'
+        title = name + '  -  Info / ' + label
+        stats_rows = info_lines(game.stats.totals(name), game.seed) if show_stats else ()
+        if not stats_rows:
+            # Show the deal and results on any Rules page as well, even in a
+            # narrow window (without the entire five-line performance panel).
+            stats_rows = info_lines(game.stats.totals(name), game.seed)[:1]
 
-        title_font = _font(max(size + 5, min(34, height // 19)))
-        title = title_font.render(game.current_variant.short_name + " - Rules", True,
-                                  COLOR_BUTTON_TEXT)
-        self.screen.blit(title, (panel.left + margin, panel.top + margin))
-        close = _font(max(14, size - 1)).render("Tap anywhere to close", True,
-                                               COLOR_BUTTON_ARROW)
-        self.screen.blit(close, (panel.right - margin - close.get_width(),
-                                 panel.bottom - margin - close.get_height()))
-        y = panel.top + margin + title.get_height() + 15
-        for wrapped in lines:
-            for n, line in enumerate(wrapped):
-                prefix = "•  " if n == 0 else "   "
-                # Use a dot shape rather than a font glyph on iOS/Juno.
-                if n == 0:
-                    pygame.draw.circle(self.screen, COLOR_PICKER_TICK,
-                                       (panel.left + margin + 4, y + line_height // 2),
-                                       max(3, size // 7))
-                surface = font.render(line, True, COLOR_BUTTON_TEXT)
-                self.screen.blit(surface, (panel.left + margin + 18, y))
-                y += line_height
-            y += 8
+        side_guard = max(12, width // 35)
+        panel_width = min(width - 2 * side_guard, int(width * .82))
+        margin = max(12, min(43, int(height * .028)))
+        top_guard = max(self.layout.rules_button.bottom + max(10, height // 80),
+                        height // 10)
+        bottom_guard = max(8, height // 40)
+        max_height = max(90, height - top_guard - bottom_guard)
+        controls_h = max(29, min(66, int(height * .057)))
+        max_text_width = max(24, panel_width - 2 * margin - max(15, height // 65))
+
+        for font_size in range(max(15, min(58, int(height * .047))), 11, -1):
+            body_font = _font(font_size)
+            meta_font = _font(max(12, int(font_size * .77)))
+            header_font = _font(max(17, int(font_size * 1.22)))
+            section_font = _font(max(12, int(font_size * .83)))
+            line_height = max(body_font.get_linesize(), int(font_size * 1.18))
+            meta_line_height = max(meta_font.get_linesize(), int(font_size * .96))
+            bullet_gap = max(6, font_size // 3)
+            meta_gap = max(2, font_size // 7)
+            heading_gap = max(7, font_size // 4)
+            footer_gap = max(10, font_size // 3)
+            content_gap = max(9, font_size // 3)
+            wrapped_stats = [self._wrap_rule(line, meta_font, panel_width - 2 * margin)
+                             for line in stats_rows]
+            wrapped_rules = [self._wrap_rule(line, body_font, max_text_width)
+                             for line in page_bullets]
+            stats_height = (sum(len(lines) * meta_line_height for lines in wrapped_stats)
+                            + max(0, len(wrapped_stats) - 1) * meta_gap)
+            rules_height = (sum(len(lines) * line_height for lines in wrapped_rules)
+                            + max(0, len(wrapped_rules) - 1) * bullet_gap)
+            section_height = (section_font.get_height() + heading_gap
+                              if page_bullets else 0)
+            total_height = (2 * margin + header_font.get_height() + heading_gap
+                            + stats_height + content_gap + section_height + rules_height
+                            + footer_gap + controls_h)
+            if total_height <= max_height:
+                break
+        panel_height = min(max_height, total_height)
+        panel = pygame.Rect(0, 0, panel_width, panel_height)
+        panel.center = (width // 2, top_guard + max_height // 2)
+        corner = max(10, margin // 2)
+        self._draw_sheet_shadow(panel, corner)
+        pygame.draw.rect(self.screen, COLOR_PICKER_SHEET, panel,
+                         border_radius=corner)
+
+        x = panel.left + margin
+        y = panel.top + margin
+        header = header_font.render(title, True, COLOR_BUTTON_TEXT)
+        if header.get_width() > panel.width - 2 * margin:
+            header = pygame.transform.smoothscale(
+                header, (panel.width - 2 * margin, header.get_height()))
+        self.screen.blit(header, (x, y))
+        y += header_font.get_height() + heading_gap
+
+        controls_top = panel.bottom - margin - controls_h
+        content_limit = controls_top - footer_gap
+        self.screen.set_clip(pygame.Rect(x, y, panel.width - 2 * margin,
+                                         max(1, content_limit - y)))
+        for row in wrapped_stats:
+            for line in row:
+                self.screen.blit(meta_font.render(line, True, COLOR_BUTTON_TEXT), (x, y))
+                y += meta_line_height
+            y += meta_gap
+        y += content_gap
+        if page_bullets:
+            heading = section_font.render('HOW TO PLAY', True, COLOR_PICKER_TICK)
+            self.screen.blit(heading, (x, y))
+            y += section_font.get_height() + heading_gap
+            for row in wrapped_rules:
+                pygame.draw.circle(self.screen, COLOR_PICKER_TICK,
+                                   (x + 6, y + line_height // 2),
+                                   max(2, font_size // 8))
+                for line in row:
+                    self.screen.blit(body_font.render(line, True, COLOR_BUTTON_TEXT),
+                                     (x + max(16, height // 65), y))
+                    y += line_height
+                y += bullet_gap
+        self.screen.set_clip(None)
+
+        names = (('back', 'Prev'), ('next', 'Next'),
+                 ('replay', 'Replay'), ('seed', 'Enter seed'))
+        spacing = max(5, panel.width // 105)
+        button_w = (panel.width - 2 * margin - 3 * spacing) // 4
+        for index, (action, caption) in enumerate(names):
+            disabled = ((action == 'back' and game.rules_page == 0)
+                        or (action == 'next' and game.rules_page == page_count - 1))
+            rect = pygame.Rect(x + index * (button_w + spacing), controls_top,
+                               button_w, controls_h)
+            if not disabled:
+                self.rule_actions[action] = rect
+            pygame.draw.rect(self.screen,
+                             COLOR_BUTTON if not disabled else (233, 237, 240),
+                             rect, border_radius=max(6, controls_h // 6))
+            button_font = _font(max(12, min(font_size, int(controls_h * .62))))
+            text_surface = button_font.render(caption, True,
+                      COLOR_BUTTON_TEXT if not disabled else COLOR_BUTTON_ARROW)
+            if text_surface.get_width() > rect.width - 8:
+                text_surface = pygame.transform.smoothscale(
+                    text_surface, (rect.width - 8, text_surface.get_height()))
+            self.screen.blit(text_surface, text_surface.get_rect(center=rect.center))
+
+    def seed_button_at(self, point):
+        for token, rect in self.seed_buttons.items():
+            if rect.collidepoint(point):
+                return token
+        return None
+
+    def _draw_seed_prompt(self, game):
+        self.seed_buttons = {}
+        if not game.seed_prompt:
+            return
+        width, height = self.screen.get_size()
+        veil = pygame.Surface((width, height), pygame.SRCALPHA)
+        veil.fill((4, 25, 18, 225))
+        self.screen.blit(veil, (0, 0))
+        panel = pygame.Rect(0, 0, min(470, width-30), min(height-18, 440))
+        panel.center = (width//2, height//2)
+        pygame.draw.rect(self.screen, COLOR_PICKER_SHEET, panel, border_radius=14)
+        size = max(17, min(26, height//20))
+        title = _font(size).render('Enter deal seed (0 to 4294967295)', True, COLOR_BUTTON_TEXT)
+        if title.get_width() > panel.width-22:
+            title = pygame.transform.smoothscale(title,(panel.width-22,title.get_height()))
+        self.screen.blit(title, title.get_rect(centerx=panel.centerx, top=panel.top+10))
+        value = _font(size+4).render(game.seed_input or '_', True, COLOR_PICKER_TICK)
+        self.screen.blit(value, value.get_rect(centerx=panel.centerx, top=panel.top+37))
+        items = ('1','2','3','4','5','6','7','8','9','back','0','play')
+        gutter = max(5, panel.width//35)
+        left = panel.left+gutter
+        top = panel.top+73
+        cell_w = (panel.width-4*gutter)//3
+        cell_h = max(14, (panel.bottom-top-12-4*gutter)//4)
+        for i, token in enumerate(items):
+            row, col = divmod(i,3)
+            rect = pygame.Rect(left+col*(cell_w+gutter),
+                               top+row*(cell_h+gutter), cell_w,cell_h)
+            self.seed_buttons[token] = rect
+            pygame.draw.rect(self.screen, (224,238,232),rect,border_radius=8)
+            label = {'back':'Delete','play':'Deal'}.get(token,token)
+            txt = _font(max(15,min(26,cell_h//2))).render(label, True,COLOR_BUTTON_TEXT)
+            self.screen.blit(txt,txt.get_rect(center=rect.center))
+        close = pygame.Rect(panel.right - 74, panel.top + 8, 67, 23)
+        self.seed_buttons['cancel'] = close
+        pygame.draw.rect(self.screen,(200,210,214),close,border_radius=7)
+        cancel=_font(17).render('Cancel',True,COLOR_BUTTON_TEXT)
+        self.screen.blit(cancel,cancel.get_rect(center=close.center))
 
     def _draw_sheet_shadow(self, panel, corner):
         for step in range(PICKER_SHADOW_STEPS):
@@ -333,8 +594,9 @@ class Painter:
             self.screen.blit(shade, (panel.left - spread, panel.top - spread + spread // 2))
 
     def _draw_tick(self, rect, inset):
-        size = int(rect.height * PICKER_TICK_FRACTION)
-        left = rect.right - inset - size
+        """Selected-game tick belongs LEFT of the name, clear of stars."""
+        size = max(6, int(rect.height * PICKER_TICK_FRACTION))
+        left = rect.left + inset
         top = rect.centery - size // 2
         pygame.draw.lines(self.screen, COLOR_PICKER_TICK, False,
                           [(left + size * 12 // 100, top + size * 55 // 100),

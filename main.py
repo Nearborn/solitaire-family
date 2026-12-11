@@ -5,6 +5,7 @@ import sys
 import pygame
 
 from game import SolitaireGame
+from game.table import STOCK
 
 FPS = 60
 WEB = sys.platform == "emscripten"
@@ -64,6 +65,34 @@ def browser_pointer_events(screen):
         return None
 
 
+def publish_smoke_state(game):
+    """Expose actual model and geometry only during the CI browser smoke test."""
+    if not WEB or "smoketest=1" not in str(window.location.search):
+        return
+    layout = game.layout
+    buttons = {name: list(getattr(layout, attr).center) for name, attr in
+               (("info", "rules_button"), ("hint", "hint_button"),
+                ("new", "new_button"), ("variant", "variant_button"))}
+    payload = {
+        "size": list(game.screen.get_size()), "state": game.state,
+        "variant": game.current_variant.name, "seed": game.seed,
+        "hint_active": game.hint_active, "hint_index": game.hint_index,
+        "hint_count": len(game.hint_examples), "info": game.rules_open,
+        "seed_prompt": game.seed_prompt, "actions": game.deal_actions,
+        "stats": game.stats.totals(game.current_variant.name),
+        "buttons": buttons, "picker": game.picker_open,
+    }
+    if game.special is None and game.current_variant.has_stock:
+        payload["stock"] = list(layout.pile_rect(STOCK).center)
+    if game.picker_open:
+        payload["variants"] = {v.name: list(rect.center) for v, rect in
+                               zip(game.variants, layout.picker_rows(len(game.variants)))}
+    if game.rules_open:
+        payload["info_buttons"] = {k: list(r.center) for k, r in
+                                   game.painter.rule_actions.items()}
+    window.solitaireTestState = json.dumps(payload)
+
+
 async def main():
     pygame.init()
     screen = pygame.display.set_mode(viewport_size())
@@ -72,6 +101,7 @@ async def main():
     game = SolitaireGame(screen)
     game.draw()
     pygame.display.flip()
+    publish_smoke_state(game)
 
     running = True
     frames = 0
@@ -110,11 +140,14 @@ async def main():
                 game.resize_display(screen)
                 resized = True
                 clock.tick()
+        was_animating = game.is_animating()
         game.update(0 if resized else elapsed_ms)
-        if resized or events or game.is_animating():
+        if resized or events or was_animating or game.is_animating():
             game.draw()
             pygame.display.flip()
+            publish_smoke_state(game)
         await asyncio.sleep(0)
+    game.close()
     pygame.quit()
 
 
